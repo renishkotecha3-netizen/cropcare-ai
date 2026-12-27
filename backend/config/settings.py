@@ -76,7 +76,7 @@ MODEL_PATH = (
     BASE_DIR
     / 'crop_api'
     / 'ai_model'
-    / 'crop_model_33_mobilenet.keras'
+    / 'crop_model_33.keras'
 )
 LABELS_PATH = BASE_DIR / 'crop_api' / 'ai_model' / 'labels.txt'
 FCM_ENABLED = os.getenv('FCM_ENABLED', 'false').lower() == 'true'
