@@ -64,25 +64,89 @@ def prepare_image(source):
     )
 
 
+
 def interpret(scores, names, selected_crop='Auto'):
     vector = np.asarray(scores, dtype=float).reshape(-1)
-    if len(vector) != len(names) or not np.isfinite(vector).all() or (vector < 0).any() or (vector > 1).any() or abs(vector.sum() - 1) > .02:
+
+    if (
+        len(vector) != len(names)
+        or not np.isfinite(vector).all()
+        or (vector < 0).any()
+        or (vector > 1).any()
+        or abs(vector.sum() - 1) > .02
+    ):
         raise ModelUnavailable('The model returned invalid prediction scores.')
+
     order = np.argsort(vector)[::-1][:3]
+
     label = names[int(order[0])]
-    confidence = round(float(vector[order[0]]) * 100, 2)
-    crop = label.split('_')[0]
-    mismatch = selected_crop != 'Auto' and selected_crop != crop
-    status = 'uncertain' if confidence < 60 or mismatch else ('healthy' if 'healthy' in label.lower() else 'issue')
-    return {'predicted_label': label, 'condition': 'Inconclusive — retake photo' if status == 'uncertain' else readable(label),
-            'confidence': confidence, 'status': status, 'crop': selected_crop if mismatch else crop,
-            'category': category_for(label) if status != 'uncertain' else 'unknown',
-            'recommendations': guidance(label, status),
-            'alternatives': [{'condition': readable(names[int(i)]), 'confidence': round(float(vector[i]) * 100, 2)} for i in order]}
+    confidence = float(vector[order[0]]) * 100
+
+    predicted_crop = label.split('_')[0].strip()
+
+    # Normalize crop names before comparison.
+    normalize = lambda value: ''.join(
+        ch.lower() for ch in str(value) if ch.isalnum()
+    )
+
+    mismatch = (
+        selected_crop != 'Auto'
+        and normalize(selected_crop) != normalize(predicted_crop)
+    )
+
+    # Keep the existing safety threshold for now.
+    status = (
+        'uncertain' if confidence < 60 or mismatch
+        else ('healthy' if 'healthy' in label.lower() else 'issue')
+    )
+
+    return {
+        'predicted_label': label,
+        'condition': (
+            'Inconclusive — retake photo'
+            if status == 'uncertain'
+            else readable(label)
+        ),
+        'confidence': round(confidence, 2),
+        'status': status,
+        'crop': predicted_crop if selected_crop == 'Auto' else selected_crop,
+        'category': (
+            category_for(label)
+            if status != 'uncertain'
+            else 'unknown'
+        ),
+        'recommendations': guidance(label, status),
+        'alternatives': [
+            {
+                'condition': readable(names[int(i)]),
+                'confidence': round(float(vector[i]) * 100, 2)
+            }
+            for i in order
+        ]
+    }
+
 
 
 def predict(source, selected_crop='Auto'):
     batch = prepare_image(source)
+
     with _lock:
         result = get_model()(batch, training=False).numpy()[0]
-    return interpret(result, labels(), selected_crop)
+
+    names = labels()
+
+    order = np.argsort(result)[::-1][:5]
+
+    print("\n--- CROPCARE AI PREDICTION DEBUG ---")
+    print("Selected crop:", selected_crop)
+
+    for i in order:
+        print(
+            names[int(i)],
+            round(float(result[i]) * 100, 2),
+            "%"
+        )
+
+    print("-----------------------------------\n")
+
+    return interpret(result, names, selected_crop)
